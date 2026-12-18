@@ -10,7 +10,9 @@ EST=/run/vcom-fix.est
 DBG=/sys/kernel/debug
 TZ_DIR=/sys/class/thermal
 mountpoint -q $DBG || mount -t debugfs none $DBG
-OFF_MIN=-10; OFF_MAX=45; TRIM_MAX=45
+OFF_MIN=-10; OFF_MAX_DEFAULT=45; OFF_CEIL=55; TRIM_MAX=45   # MAX_OFFSET in the settings may raise the limit, never above OFF_CEIL
+BL_DIR=/sys/class/backlight; HWMON_DIR=/sys/class/hwmon
+FAN_NAME=slg4ax46073v; FAN_UNIT=deckard-fan-control
 VCOM_LO=$((0x0100)); VCOM_HI=$((0x0400))   # plausible factory range; anything else is treated as unreadable
 
 num() { grep -oE "^$1=-?[0-9]+" "$CONF" 2>/dev/null | head -1 | cut -d= -f2; }
@@ -44,6 +46,19 @@ refresh_rate() {
   grep -hoE 'mode: "[^"]*": [0-9]+' $DBG/dri/*/state 2>/dev/null | grep -oE '[0-9]+$' | grep -v '^0$' | head -1
 }
 
+# Is the headset worn? The display backlight is switched off (0) by the headset's presence sensor when it is
+# taken off. Prints 1 (worn), 0 (taken off), or nothing if there is no backlight to read.
+worn() {
+  local b v any=""
+  for b in $BL_DIR/*; do
+    v=$(cat "$b/brightness" 2>/dev/null) || continue
+    [[ $v =~ ^[0-9]+$ ]] || continue
+    any=1; (( v > 0 )) && { echo 1; return; }
+  done
+  [ -n "$any" ] && echo 0
+}
+fan_path() { local h; for h in $HWMON_DIR/hwmon*; do [ "$(cat $h/name 2>/dev/null)" = $FAN_NAME ] && { echo $h; return; }; done; }
+
 # Compatibility check, once per boot: the driver files must exist, and the factory VCOM values the driver itself
 # prints in panel_info must match the raw panel-memory bytes this service reads. If the driver or its data layout
 # changes (e.g. after a SteamOS update), they will not match and the service will not write anything.
@@ -60,20 +75,52 @@ compat_ok() {
 }
 
 est=$(grep -oE '^-?[0-9]+$' $EST 2>/dev/null); last_t=$SECONDS; last_key=""; n=0; factory_ok=0; compat=""
+off_s=0; rewear_s=0; was_worn=1; fan_boost_prev=""
 KERNEL=$(uname -r)
 while true; do
   CT=$(num COLD_TEMP); HT=$(num HOT_TEMP); LAG=$(num LAG_MIN)
   CL=$(num COLD_LEFT); CR=$(num COLD_RIGHT); HL=$(num HOT_LEFT); HR=$(num HOT_RIGHT)
-  TL=$(num LEFT_TRIM); TR=$(num RIGHT_TRIM)
+  TL=$(num LEFT_TRIM); TR=$(num RIGHT_TRIM); MX=$(num MAX_OFFSET); COOL=$(num COOL_MIN); HOLD=$(num HOLD_MIN)
+  OFF_MAX=$(clamp ${MX:-$OFF_MAX_DEFAULT} 0 $OFF_CEIL)
+  FB=$(grep -oE '^FAN_BOOST=[01]' "$CONF" 2>/dev/null | cut -d= -f2); FB=${FB:-0}
+  FBM=$(num FAN_BOOST_MAX); FBM=$(clamp ${FBM:-50} 30 55)
   EN=$(grep -oE '^ENABLED=[01]' "$CONF" 2>/dev/null | cut -d= -f2); EN=${EN:-0}
   CT=${CT:-34}; HT=${HT:-52}; CL=${CL:-0}; CR=${CR:-0}; HL=${HL:-0}; HR=${HR:-0}; LAG=${LAG:-22}
   TL=$(clamp ${TL:-0} -$TRIM_MAX $TRIM_MAX); TR=$(clamp ${TR:-0} -$TRIM_MAX $TRIM_MAX)
   (( HT <= CT )) && HT=$((CT+1)); (( LAG < 1 )) && LAG=1
-  TAU=$((LAG*60))
+  COOL=$(clamp ${COOL:-60} $LAG 240); HOLD=$(clamp ${HOLD:-25} 0 120)
+  TAU=$((LAG*60)); TAU_C=$((COOL*60))
   t=$(cam_temp)
-  now=$SECONDS; dt=$((now-last_t)); last_t=$now; (( dt > TAU )) && dt=$TAU
+  now=$SECONDS; dt=$((now-last_t)); last_t=$now; (( dt < 0 )) && dt=0
+  W=$(worn); w=${W:-1}
+  # Display temperature estimate (in micro-degrees). The displays sit in front of the warm cooling plate and
+  # cool down much more slowly than the cameras, so: warming follows LAG_MIN, cooling follows the slower
+  # COOL_MIN (while the processor keeps the plate behind them warm); while the headset is taken off (backlight
+  # off) the estimate does not fall for HOLD_MIN minutes; after putting it back on it does not fall until the
+  # cameras have warmed up to it again (at most 15 min). After sleep (nothing heats) cooling follows LAG_MIN.
+  HOLDING=""
   if [ -n "$t" ]; then
-    if [ -z "$est" ]; then est=$((t*1000)); else est=$(( est + (t*1000-est)*dt/TAU )); fi
+    target=$((t*1000))
+    if [ -z "$est" ]; then est=$target
+    elif (( dt >= 60 )); then   # long gap (the headset slept): exponential approach, not a jump.
+      tau=$TAU                  # asleep, nothing heats the displays: they cool about as fast as they warm up
+      est=$(awk -v e=$est -v t=$target -v dt=$dt -v tau=$tau 'BEGIN { printf "%d", t + (e - t) * exp(-dt / tau) }')
+      off_s=0; rewear_s=0
+    else
+      if [ "$w" = 0 ]; then off_s=$((off_s+dt)); rewear_s=0
+      else
+        [ "$was_worn" = 0 ] && (( off_s >= 30 )) && rewear_s=900
+        off_s=0
+        (( target >= est - 500 )) && rewear_s=0   # the cameras have caught up (within 0.5 degrees)
+      fi
+      if (( target >= est )); then
+        est=$(( est + (target-est)*dt/TAU )); rewear_s=0
+      elif [ "$w" = 0 ] && (( off_s < HOLD*60 )); then HOLDING=off
+      elif (( rewear_s > 0 )); then HOLDING=rewear; rewear_s=$((rewear_s-dt))
+      else est=$(( est + (target-est)*dt/TAU_C ))
+      fi
+    fi
+    was_worn=$w
     echo $est > $EST
     e=$((est/1000))
     BL=$(interp $CL $HL $e $((CT*1000)) $((HT*1000))); BR=$(interp $CR $HR $e $((CT*1000)) $((HT*1000)))
@@ -110,12 +157,25 @@ while true; do
   else
     last_key=""
   fi
+  # fan boost: restart Valve's fan control when its settings change, so the launcher picks them up
+  # (the maximum only matters while boosted)
+  fb_key=$FB; [ "$FB" = 1 ] && fb_key="1:$FBM"
+  if [ -n "$fan_boost_prev" ] && [ "$fb_key" != "$fan_boost_prev" ] && [ -f /etc/systemd/system/$FAN_UNIT.service.d/vcom-fix.conf ]; then
+    systemctl restart $FAN_UNIT 2>/dev/null
+  fi
+  fan_boost_prev=$fb_key
+  FP=$(fan_path)
   { echo "enabled=$EN"
     echo "camera_mc=${t:-}"
     echo "display_est_mc=$([ -n "$est" ] && echo $((est/1000)))"
     echo "curve_left=$BL"; echo "curve_right=$BR"
     echo "trim_left=$TL"; echo "trim_right=$TR"
     echo "left=$OL"; echo "right=$OR"
+    echo "max_offset=$OFF_MAX"
+    echo "worn=${W:-}"; echo "holding=$HOLDING"
+    echo "fan_boost=$FB"; echo "fan_boost_max=$FBM"
+    echo "fan_pwm=$([ -n "$FP" ] && cat $FP/pwm1 2>/dev/null)"
+    echo "fan_rpm=$([ -n "$FP" ] && cat $FP/fan1_input 2>/dev/null)"
     echo "refresh_hz=$HZ"
     echo "compat=${compat:-pending}"
     echo "kernel=$KERNEL"

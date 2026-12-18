@@ -15,6 +15,7 @@ HOMED="$R/home/$U"
 # 1. correction service: script in /etc (root only), settings in the user's home
 mkdir -p "$R/etc/vcom-fix" "$HOMED/vcom-fix"
 install -m 0755 "$SRC/vcomd.sh" "$R/etc/vcom-fix/vcomd.sh"
+install -m 0755 "$SRC/fan_boost.py" "$R/etc/vcom-fix/fan_boost.py"
 CONF="$HOMED/vcom-fix/vcom.conf"
 NEW_CONF=0
 if [ ! -f "$CONF" ]; then   # new install: neutral values, correction off until calibrated for this headset
@@ -35,6 +36,17 @@ RestartSec=5
 [Install]
 WantedBy=multi-user.target
 UNIT
+
+# Optional fan boost: Valve's fan control is started through fan_boost.py, which runs Valve's own code and only
+# adds the cameras when FAN_BOOST=1. If fan_boost.py is missing (e.g. a SteamOS update removed /etc/vcom-fix),
+# the original fan control is started directly.
+mkdir -p "$R/etc/systemd/system/deckard-fan-control.service.d"
+cat > "$R/etc/systemd/system/deckard-fan-control.service.d/vcom-fix.conf" <<'DROPIN'
+# Added by Column Correction (vcom-fix): optional fan boost. Remove this file to undo.
+[Service]
+ExecStart=
+ExecStart=/bin/sh -c 'if [ -f /etc/vcom-fix/fan_boost.py ]; then exec /usr/bin/python3 -I /etc/vcom-fix/fan_boost.py --run; else exec /usr/share/deckard-fan-control/fancontrol.py --run; fi'
+DROPIN
 
 # 2. dashboard app, for the user only
 LIB="$HOMED/.local/lib/frame-vcom"
@@ -68,8 +80,9 @@ if [ -z "$R" ]; then
   systemctl daemon-reload
   systemctl enable vcom-fix >/dev/null 2>&1
   systemctl restart vcom-fix
+  systemctl cat deckard-fan-control >/dev/null 2>&1 && systemctl restart deckard-fan-control
   sleep 3
-  echo "vcom-fix: $(systemctl is-active vcom-fix)"
+  echo "vcom-fix: $(systemctl is-active vcom-fix)   fan control: $(systemctl is-active deckard-fan-control 2>/dev/null)"
   cat /run/vcom-fix.state 2>/dev/null | tr '\n' ' '; echo
 fi
 echo

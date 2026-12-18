@@ -2,6 +2,32 @@
 
 All notable changes to Column Correction. Versions follow the release tags on GitHub.
 
+## 2.3 (2026-12)
+
+### Fan
+- New **Cooling** screen (button at the bottom of the app) with the fan mode **Valve / Boosted**. *Boosted* runs Valve's own fan control with Valve's own settings and adds the camera temperature as one more heat source: 30 % at 40 °C up to the maximum at 50 °C. The maximum is adjustable, 30–55 % (50 % by default). Valve's CPU/GPU protection and maximum speed stay as they are. *Valve* (unchanged) is the default.
+- How: a small systemd drop-in starts Valve's fan control through `/etc/vcom-fix/fan_boost.py`. If that file is missing (for example after a SteamOS update) or anything goes wrong while setting up, Valve's fan control is started unchanged. Removing the service (see README) removes the drop-in as well.
+
+### Temperature tracking
+- **Slower cool-down:** the display estimate now falls more slowly than it rises (`COOL_MIN`, 60 minutes by default, adjustable in the app). The displays sit in front of the warm cooling plate and cool down much more slowly than the cameras.
+- **Headset taken off:** the service reads the display backlight (switched off by the presence sensor). While the headset is off, the estimate does not fall for 25 minutes (`HOLD_MIN`), then slowly. After putting it back on, it stays until the cameras have warmed up to it again (at most 15 minutes). Before, a 10-minute break could lower the correction by several steps and stripes showed until it recovered.
+- **After sleep** the estimate cools down with the warm-up delay (`LAG_MIN`), not the slower cool-down delay: while the headset sleeps, the processor and fan are off and nothing keeps the displays warm.
+- The app shows "held" next to the display temperature while this happens.
+- The state file reports `worn`, `holding`, `fan_boost`, `fan_boost_max`, `fan_pwm` and `fan_rpm`.
+
+### App
+- Three tabs at the bottom: *Calibration tools*, *Cooling*, and Close/Back.
+- *Calibration tools*: a cool-down delay next to the warm-up delay.
+
+## 2.2 (2026-11, not released separately)
+
+### Service
+- **Cooling after sleep fixed.** After a gap longer than `LAG_MIN` (for example when the headset slept), the display temperature estimate jumped straight to the camera temperature, as if the displays had cooled down completely. It now cools down gradually over the gap.
+- **Optional higher limit:** `MAX_OFFSET` in the settings file raises the upper offset limit from +45 up to at most +55. Without it, nothing changes. The state file reports `max_offset`.
+
+### App
+- "+" and "−" no longer change the trim once the service's limit is reached (the change would have had no effect); the app shows "Limit reached" instead.
+
 ## 2.1 (2026-11)
 
 ### App

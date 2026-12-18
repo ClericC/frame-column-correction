@@ -23,7 +23,10 @@ CONF = os.environ.get("VCOM_CONF", "/home/steamos/vcom-fix/vcom.conf")
 STATE = os.environ.get("VCOM_STATE", "/run/vcom-fix.state")
 SETTINGS = os.environ.get("VCOM_SETTINGS", os.path.expanduser("~/.config/frame-vcom/settings.json"))
 W, H = 1024, 768
-TRIM_MAX = 45         # same as the service's overall limit, so one trim can reach any value
+TRIM_MAX = 45         # same as the service's trim limit
+OFF_MIN, OFF_MAX_DEFAULT = -10, 45   # the service's offset limits (MAX_OFFSET in the settings raises the upper one)
+COOL_MIN_MAX, COOL_DEFAULT, COOL_STEP = 240, 60, 5
+FAN_MAX_MIN, FAN_MAX_MAX, FAN_MAX_DEFAULT, FAN_MAX_STEP = 30, 55, 50, 5   # boosted fan curve maximum, %
 MIN_GAP = 3           # degrees between the cold and the hot calibration point
 STALE_S = 10          # service state older than this counts as "not running"
 CONFIRM_S = 4         # seconds a "press again to confirm" stays armed
@@ -49,20 +52,32 @@ TEXT = {
         "undo": "Undo",
         "close": "Close",
         "tools": "Calibration tools",
+        "cooling": "Cooling",
+        "cool_desc": "Heat from the processor warms the displays from behind. The warmer the displays, the stronger the stripes and the more correction they need. Cooler displays need less correction, which is also better for them.",
+        "mode": "Mode",
+        "mode_valve": "Valve",
+        "mode_boost": "Boosted",
+        "valve_desc": "Valve: the standard fan control, unchanged.",
+        "boost_desc": "Boosted: adds the cameras, 30 % at 40 °C up to the maximum at 50 °C.",
+        "fan_max": "Maximum",
+        "pct": "{m} %",
+        "now_title": "Now",
+        "now_fan": "Fan {p} %",
+        "now_cam": "Cameras {c}",
+        "protect": "Valve's CPU and GPU protection always stays on: the fan follows whichever needs more.",
+        "battery": "Boosted is louder and uses a little more battery.",
+        "warm_hint": "Warm-up: lower it if the correction lags behind.",
+        "cool_hint": "Cool-down: raise it if stripes return after a pause.",
         "stale": "Service vcom-fix is not responding",
         "no_factory": "Cannot read the displays' factory values",
         "unknown_driver": "Unknown display driver: correction paused",
         "disabled_note": "Off: factory values",
         "pat_title": "Test pattern",
-        "pat_hint": "A flat background in front of you: stripes are easiest to see on it.",
         "grey": "Grey", "green": "Green", "blue": "Blue", "ghost": "Ghosting",
         "pat_off": "Remove pattern",
         "pat_exit": "Close the dashboard and turn your head slowly.",
         "ghost_hint": "Ghosting: 5 minutes of a pattern, then a grey background.",
-        "lag_title": "Display warm-up delay (LAG_MIN)",
-        "lag_val": "{m} min", "lag_default": "default {m}",
-        "lag_less": "Lower it if the correction lags behind during warm-up.",
-        "lag_more": "Raise it if it runs ahead (\"inverted\" stripes).",
+        "lag_val": "{m} min",
         "back": "Back",
         "pat_caption": "Test pattern · turn your head slowly · remove it in the app",
         "ghost_caption": "Ghosting test: {m} min left",
@@ -76,6 +91,11 @@ TEXT = {
         "m_no_data": "No data from the vcom-fix service",
         "m_write_err": "Could not save the settings: {e}",
         "m_trim_limit": "Trim limit: ±{m}",
+        "m_limit": "Limit reached: {v}",
+        "held": " · held",
+        "delay_title": "Display temperature delays",
+        "warm": "Warm-up (LAG_MIN)",
+        "cool": "Cool-down (COOL_MIN)",
     },
     "de": {
         "title": "Column Correction",
@@ -91,20 +111,32 @@ TEXT = {
         "undo": "Rückgängig",
         "close": "Schließen",
         "tools": "Kalibrierwerkzeuge",
+        "cooling": "Kühlung",
+        "cool_desc": "Die Wärme des Prozessors erwärmt die Displays von hinten. Je wärmer die Displays, desto stärker die Streifen und desto mehr Korrektur brauchen sie. Kühlere Displays brauchen weniger Korrektur, und das ist auch besser für sie.",
+        "mode": "Modus",
+        "mode_valve": "Valve",
+        "mode_boost": "Verstärkt",
+        "valve_desc": "Valve: die normale Lüftersteuerung, unverändert.",
+        "boost_desc": "Verstärkt: plus Kameras, 30 % bei 40 °C bis zum Maximum bei 50 °C.",
+        "fan_max": "Maximum",
+        "pct": "{m} %",
+        "now_title": "Jetzt",
+        "now_fan": "Lüfter {p} %",
+        "now_cam": "Kameras {c}",
+        "protect": "Valves Schutz für CPU und GPU bleibt immer aktiv: Der Lüfter folgt dem, der mehr braucht.",
+        "battery": "Verstärkt ist lauter und braucht etwas mehr Akku.",
+        "warm_hint": "Aufwärmen: kleiner, wenn die Korrektur nachhinkt.",
+        "cool_hint": "Abkühlen: größer, wenn nach einer Pause Streifen kommen.",
         "stale": "Dienst vcom-fix antwortet nicht",
         "no_factory": "Werkswerte der Displays nicht lesbar",
         "unknown_driver": "Unbekannter Displaytreiber: Korrektur pausiert",
         "disabled_note": "Aus: Werkseinstellung",
         "pat_title": "Testbild",
-        "pat_hint": "Gleichmäßige Fläche vor Ihnen: darauf sind Streifen gut sichtbar.",
         "grey": "Grau", "green": "Grün", "blue": "Blau", "ghost": "Nachbilder",
         "pat_off": "Testbild entfernen",
         "pat_exit": "Dashboard schließen und den Kopf langsam drehen.",
         "ghost_hint": "Nachbilder: 5 Minuten Muster, dann eine graue Fläche.",
-        "lag_title": "Aufwärmverzögerung der Displays (LAG_MIN)",
-        "lag_val": "{m} Min.", "lag_default": "Standard {m}",
-        "lag_less": "Verringern, wenn die Korrektur beim Aufwärmen nachhinkt.",
-        "lag_more": "Erhöhen, wenn sie vorauseilt („umgekehrte“ Streifen).",
+        "lag_val": "{m} Min.",
         "back": "Zurück",
         "pat_caption": "Testbild · Kopf langsam drehen · in der App entfernen",
         "ghost_caption": "Nachbildtest: noch {m} Min.",
@@ -118,6 +150,11 @@ TEXT = {
         "m_no_data": "Keine Daten vom Dienst vcom-fix",
         "m_write_err": "Einstellungen nicht gespeichert: {e}",
         "m_trim_limit": "Korrekturgrenze: ±{m}",
+        "m_limit": "Grenze erreicht: {v}",
+        "held": " · gehalten",
+        "delay_title": "Temperaturverzögerung der Displays",
+        "warm": "Aufwärmen (LAG_MIN)",
+        "cool": "Abkühlen (COOL_MIN)",
     },
     "ru": {
         "title": "Коррекция столбцов",
@@ -133,20 +170,32 @@ TEXT = {
         "undo": "Отменить",
         "close": "Закрыть",
         "tools": "Инструменты калибровки",
+        "cooling": "Охлаждение",
+        "cool_desc": "Тепло от процессора греет дисплеи сзади. Чем теплее дисплеи, тем сильнее полосы и тем больше коррекции им нужно. Более холодным дисплеям нужно меньше коррекции, и для них это лучше.",
+        "mode": "Режим",
+        "mode_valve": "Valve",
+        "mode_boost": "Усиленное",
+        "valve_desc": "Valve: обычное управление вентилятором, без изменений.",
+        "boost_desc": "Усиленное: плюс камеры, 30 % при 40 °C, максимум при 50 °C.",
+        "fan_max": "Максимум",
+        "pct": "{m} %",
+        "now_title": "Сейчас",
+        "now_fan": "Вентилятор {p} %",
+        "now_cam": "Камеры {c}",
+        "protect": "Защита процессора и графики от Valve работает всегда: вентилятор следует за тем, кому нужно больше.",
+        "battery": "Усиленный режим громче, и батарея садится чуть быстрее.",
+        "warm_hint": "Прогрев: меньше, если коррекция запаздывает.",
+        "cool_hint": "Остывание: больше, если после паузы видны полосы.",
         "stale": "Служба vcom-fix не отвечает",
         "no_factory": "Не удалось прочитать заводские значения дисплеев",
         "unknown_driver": "Неизвестный драйвер дисплеев: коррекция приостановлена",
         "disabled_note": "Выключено: заводские значения",
         "pat_title": "Тестовая картинка",
-        "pat_hint": "Ровный фон перед глазами: на нём полосы видно лучше всего.",
         "grey": "Серый", "green": "Зелёный", "blue": "Синий", "ghost": "«Призраки»",
         "pat_off": "Убрать картинку",
         "pat_exit": "Закройте дашборд и медленно поворачивайте голову.",
         "ghost_hint": "«Призраки»: 5 минут узор, затем серый фон.",
-        "lag_title": "Задержка прогрева дисплеев (LAG_MIN)",
-        "lag_val": "{m} мин", "lag_default": "по умолчанию {m}",
-        "lag_less": "Уменьшить — если при прогреве коррекция запаздывает.",
-        "lag_more": "Увеличить — если опережает (полосы «наоборот»).",
+        "lag_val": "{m} мин",
         "back": "Назад",
         "pat_caption": "Тестовая картинка · медленно поворачивайте голову · убрать — в приложении",
         "ghost_caption": "Тест на «призраки»: осталось {m} мин",
@@ -160,6 +209,11 @@ TEXT = {
         "m_no_data": "Нет данных от службы vcom-fix",
         "m_write_err": "Не удалось сохранить настройки: {e}",
         "m_trim_limit": "Предел поправки: ±{m}",
+        "m_limit": "Достигнут предел: {v}",
+        "held": " · держится",
+        "delay_title": "Задержки температуры дисплеев",
+        "warm": "Прогрев (LAG_MIN)",
+        "cool": "Остывание (COOL_MIN)",
     },
 }
 LANGS = ("en", "de", "ru")
@@ -251,8 +305,9 @@ def est_temp(state):
 # ------------------------------------------------------------------ actions (pure logic, unit-tested)
 
 
-def trim_change(conf, side, delta):
-    """New trim value for 'left'/'right' after +-delta (delta 0 = reset). Returns (changes, msg)."""
+def trim_change(conf, side, delta, state=None):
+    """New trim value for 'left'/'right' after +-delta (delta 0 = reset). Returns (changes, msg).
+    With the service's state, a step past the service's offset limit is refused: it would change nothing."""
     key = "LEFT_TRIM" if side == "left" else "RIGHT_TRIM"
     cur = conf.get(key, 0) if isinstance(conf.get(key, 0), int) else 0
     if delta == 0:
@@ -260,7 +315,32 @@ def trim_change(conf, side, delta):
     new = cur + delta
     if new > TRIM_MAX or new < -TRIM_MAX:
         return {}, ("m_trim_limit", {"m": TRIM_MAX})
+    st = state or {}
+    curve, top = st.get("curve_" + side), st.get("max_offset", OFF_MAX_DEFAULT)
+    if state_fresh(st) and not st.get("error") and isinstance(curve, int) and isinstance(top, int):
+        if delta > 0 and curve + cur >= top:
+            return {}, ("m_limit", {"v": sgn(top)})
+        if delta < 0 and curve + cur <= OFF_MIN:
+            return {}, ("m_limit", {"v": sgn(OFF_MIN)})
     return {key: new}, None
+
+
+def fan_max_change(conf, delta):
+    """New FAN_BOOST_MAX (maximum of the boosted fan curve) after +-delta, 30..55 % (55 is Valve's own maximum)."""
+    cur = conf.get("FAN_BOOST_MAX", FAN_MAX_DEFAULT)
+    cur = cur if isinstance(cur, int) else FAN_MAX_DEFAULT
+    new = max(FAN_MAX_MIN, min(FAN_MAX_MAX, cur + delta))
+    return {"FAN_BOOST_MAX": new} if new != cur else {}
+
+
+def cool_change(conf, delta):
+    """New COOL_MIN after +-delta: never below LAG_MIN (cooling is never faster than warming), at most 240."""
+    lag = conf.get("LAG_MIN", LAG_DEFAULT)
+    lag = lag if isinstance(lag, int) else LAG_DEFAULT
+    cur = conf.get("COOL_MIN", COOL_DEFAULT)
+    cur = cur if isinstance(cur, int) else COOL_DEFAULT
+    new = max(lag, min(COOL_MIN_MAX, cur + delta))
+    return {"COOL_MIN": new} if new != cur else {}
 
 
 def lag_change(conf, delta):
@@ -460,7 +540,7 @@ class Panel:
         self.conf, self.state = {}, {}
         self.buttons = []           # (x0, y0, x1, y1, id)
         self.hover = None
-        self.screen = "main"        # or "tools"
+        self.screen = "main"        # or "tools", "cooling"
         self.armed = None           # (button id, until) for two-step buttons
         self.msg = None             # (key, args, colour, until)
         self.undo = None            # (values to restore, until)
@@ -559,19 +639,25 @@ class Panel:
             self.apply({"ENABLED": 0 if self.conf.get("ENABLED", 0) == 1 else 1})
         elif bid.startswith("trim_"):
             _, side, op = bid.split("_")
-            changes, msg = trim_change(self.conf, side, {"minus": -1, "plus": 1, "reset": 0}[op])
+            changes, msg = trim_change(self.conf, side, {"minus": -1, "plus": 1, "reset": 0}[op], self.state)
             if self.apply(changes):
                 self.say(msg, ok=False)
         elif bid in ("lag_minus", "lag_plus"):
             self.apply(lag_change(self.conf, -1 if bid == "lag_minus" else 1))
+        elif bid in ("cool_minus", "cool_plus"):
+            self.apply(cool_change(self.conf, -COOL_STEP if bid == "cool_minus" else COOL_STEP))
+        elif bid in ("fan_valve", "fan_boost"):
+            self.apply({"FAN_BOOST": 1 if bid == "fan_boost" else 0})
+        elif bid in ("fanmax_minus", "fanmax_plus"):
+            self.apply(fan_max_change(self.conf, -FAN_MAX_STEP if bid == "fanmax_minus" else FAN_MAX_STEP))
         elif bid.startswith("pat_"):
             name = bid[4:]
             if name == "off":
                 self.set_pattern(None)
             elif name in PATTERN_COLOURS or name == "ghost":
                 self.set_pattern(name)
-        elif bid == "tools":
-            self.screen = "tools"
+        elif bid in ("tools", "cooling"):
+            self.screen = bid
         elif bid == "back":
             self.screen = "main"
         elif bid.startswith("lang_") and bid[5:] in TEXT:
@@ -613,7 +699,9 @@ class Panel:
         c.fill(0, 682, W, H, HEAD)
         x = 24
         for bid, label, width in left_buttons:
-            self.button(x, 700, x + width, 750, bid, label, "s")
+            sel = bid == self.screen
+            self.button(x, 700, x + width, 750, bid, label, "sb" if sel and "sb" in c.g.meta else "s",
+                        base=ACCENT if sel else BTN, fg=ACCENT_DARK if sel else FG)
             x += width + 16
         lang = self.settings["lang"]
         for j, code in enumerate(LANGS):
@@ -622,10 +710,17 @@ class Panel:
             self.button(x0, 700, x0 + 76, 750, "lang_" + code, code.upper(), "mb" if sel else "m",
                         base=ACCENT if sel else BTN, fg=ACCENT_DARK if sel else FG)
 
+    def tabs(self, first):
+        """Footer buttons: Close (main screen) or Back, then the two extra screens as tabs."""
+        t = self.t
+        return ((first, t[first], 140), ("tools", t["tools"], 346), ("cooling", t["cooling"], 186))
+
     def render(self):
         self.buttons = []
         if self.screen == "tools":
             return self.render_tools()
+        if self.screen == "cooling":
+            return self.render_cooling()
         c, t, st, cf = self.c, self.t, self.state, self.conf
         fresh = state_fresh(st)
         applied = fresh and not st.get("error")   # the service really writes the values
@@ -648,7 +743,8 @@ class Panel:
             cam, est = st.get("camera_mc"), st.get("display_est_mc")
             fmt = lambda v: f"{v / 1000:.1f} °C" if isinstance(v, int) else "—"
             c.text(f"{t['camera']}  {fmt(cam)}", 40, 150, "m", DIM, BG)
-            c.text(f"{t['display']}  {fmt(est)}", 984, 150, "m", FG, BG, "right")
+            held = t["held"] if st.get("holding") in ("off", "rewear") else ""
+            c.text(self.fit(f"{t['display']}  {fmt(est)}{held}", "m", 600), 984, 150, "m", FG, BG, "right")
         else:
             c.text(t["stale"], W // 2, 150, "m", BAD, BG, "center")
 
@@ -696,7 +792,7 @@ class Panel:
                                      r=sgn(cf.get(kind + "_RIGHT", 0)))
             c.text(info, (x0 + x1) // 2, 646, "s", DIM, BG, "center")
 
-        self.footer((("close", t["close"], 160), ("tools", t["tools"], 400)))
+        self.footer(self.tabs("close"))
         return c.px
 
     def render_tools(self):
@@ -706,38 +802,90 @@ class Panel:
         c.text(t["tools"], 40, 62, "l", FG, HEAD)
 
         # test patterns
-        c.fill(40, 120, 984, 424, CARD)
-        c.text(t["pat_title"], 68, 166, "mb", FG, CARD)
-        c.text(self.fit(t["pat_hint"], "s", 888), 68, 204, "s", DIM, CARD)
+        c.fill(40, 112, 984, 348, CARD)
+        c.text(t["pat_title"], 68, 152, "mb", FG, CARD)
         for i, name in enumerate(("grey", "green", "blue")):
             x0 = 68 + i * 214
             sel = self.pattern == name
-            self.button(x0, 228, x0 + 196, 290, "pat_" + name, t[name], "mb" if sel else "m",
+            self.button(x0, 172, x0 + 196, 230, "pat_" + name, t[name], "mb" if sel else "m",
                         base=PATTERN_COLOURS[name], fg=(255, 255, 255) if sel else (235, 235, 235))
             if sel:
-                c.fill(x0, 290, x0 + 196, 296, ACCENT)
+                c.fill(x0, 230, x0 + 196, 236, ACCENT)
         ghost_on = self.pattern in ("ghost", "ghost_check")
-        self.button(710, 228, 956, 290, "pat_ghost", t["ghost"], "m", base=ACCENT if ghost_on else BTN,
+        self.button(710, 172, 956, 230, "pat_ghost", t["ghost"], "m", base=ACCENT if ghost_on else BTN,
                     fg=ACCENT_DARK if ghost_on else FG)
-        c.text(self.fit(t["pat_exit"], "s", 888), 68, 336, "s", DIM, CARD)
+        c.text(self.fit(t["pat_exit"], "s", 888), 68, 274, "s", DIM, CARD)
         if self.pattern:
-            self.button(68, 352, 420, 404, "pat_off", t["pat_off"], "m", base=WARN, fg=ACCENT_DARK)
+            self.button(68, 288, 420, 336, "pat_off", t["pat_off"], "m", base=WARN, fg=ACCENT_DARK)
         else:
-            c.text(self.fit(t["ghost_hint"], "s", 888), 68, 378, "s", DIM, CARD)
+            c.text(self.fit(t["ghost_hint"], "s", 888), 68, 316, "s", DIM, CARD)
 
-        # LAG_MIN
+        # temperature delays
         lag = cf.get("LAG_MIN", LAG_DEFAULT)
         lag = lag if isinstance(lag, int) else LAG_DEFAULT
-        c.fill(40, 440, 984, 668, CARD)
-        c.text(self.fit(t["lag_title"], "mb", 888), 68, 482, "mb", FG, CARD)
-        self.button(68, 500, 188, 560, "lag_minus", "−", "l")
-        c.text(t["lag_val"].format(m=lag), 330, 546, "l", FG, CARD, "center")
-        self.button(472, 500, 592, 560, "lag_plus", "+", "l")
-        c.text(t["lag_default"].format(m=LAG_DEFAULT), 620, 538, "s", DIM, CARD)
-        c.text(self.fit(t["lag_less"], "s", 888), 68, 610, "s", DIM, CARD)
-        c.text(self.fit(t["lag_more"], "s", 888), 68, 646, "s", DIM, CARD)
+        cool = cf.get("COOL_MIN", COOL_DEFAULT)
+        cool = max(lag, cool) if isinstance(cool, int) else max(lag, COOL_DEFAULT)
+        c.fill(40, 362, 984, 670, CARD)
+        c.text(self.fit(t["delay_title"], "mb", 888), 68, 404, "mb", FG, CARD)
+        for y0, label, key, val in ((424, t["warm"], "lag", lag), (494, t["cool"], "cool", cool)):
+            c.text(self.fit(label, "m", 440), 68, y0 + 40, "m", FG, CARD)
+            self.button(530, y0, 630, y0 + 56, key + "_minus", "−", "l")
+            c.text(t["lag_val"].format(m=val), 743, y0 + 42, "m", FG, CARD, "center")
+            self.button(856, y0, 956, y0 + 56, key + "_plus", "+", "l")
+        c.text(self.fit(t["warm_hint"], "s", 888), 68, 606, "s", DIM, CARD)
+        c.text(self.fit(t["cool_hint"], "s", 888), 68, 644, "s", DIM, CARD)
 
-        self.footer((("back", t["back"], 160),))
+        self.footer(self.tabs("back"))
+        return c.px
+
+    def render_cooling(self):
+        c, t, cf, st = self.c, self.t, self.conf, self.state
+        c.fill(0, 0, W, H, BG)
+        c.fill(0, 0, W, 96, HEAD)
+        c.text(t["cooling"], 40, 62, "l", FG, HEAD)
+
+        # why
+        c.fill(40, 112, 984, 270, CARD)
+        lines = wrap(c.g, t["cool_desc"], "s", 888)
+        for i, line in enumerate(lines[:4]):
+            c.text(self.fit(line, "s", 888), 68, 150 + i * 34, "s", FG, CARD)
+        if len(lines) > 4:
+            self.cut.append(t["cool_desc"])
+
+        # mode and maximum
+        boost = cf.get("FAN_BOOST", 0) == 1
+        mx = cf.get("FAN_BOOST_MAX", FAN_MAX_DEFAULT)
+        mx = max(FAN_MAX_MIN, min(FAN_MAX_MAX, mx)) if isinstance(mx, int) else FAN_MAX_DEFAULT
+        c.fill(40, 282, 984, 476, CARD)
+        c.text(self.fit(t["mode"], "m", 300), 68, 334, "m", FG, CARD)
+        for x0, bid, on in ((530, "fan_valve", not boost), (746, "fan_boost", boost)):
+            self.button(x0, 298, x0 + 210, 352, bid, t["mode_" + ("boost" if bid == "fan_boost" else "valve")],
+                        "mb" if on else "m", base=ACCENT if on else BTN, fg=ACCENT_DARK if on else FG)
+        c.text(self.fit(t["boost_desc" if boost else "valve_desc"], "s", 888), 68, 392, "s", DIM, CARD)
+        c.text(self.fit(t["fan_max"], "m", 440), 68, 448, "m", FG if boost else DIM, CARD)
+        self.button(530, 408, 630, 462, "fanmax_minus", "−", "l")
+        c.text(t["pct"].format(m=mx), 743, 450, "m", FG if boost else DIM, CARD, "center")
+        self.button(856, 408, 956, 462, "fanmax_plus", "+", "l")
+
+        # now
+        c.fill(40, 488, 984, 670, CARD)
+        c.text(self.fit(t["now_title"], "mb", 200), 68, 532, "mb", FG, CARD)
+        if state_fresh(st):
+            pwm, cam = st.get("fan_pwm"), st.get("camera_mc")
+            if isinstance(pwm, int):
+                c.text(t["now_fan"].format(p=pwm), 290, 532, "m", FG, CARD)
+            if isinstance(cam, int):
+                c.text(t["now_cam"].format(c=f"{cam / 1000:.1f} °C"), 956, 532, "m", FG, CARD, "right")
+        else:
+            c.text(self.fit(t["stale"], "m", 660), 290, 532, "m", BAD, CARD)
+        lines = wrap(c.g, t["protect"], "s", 888)
+        for i, line in enumerate(lines[:2]):
+            c.text(self.fit(line, "s", 888), 68, 578 + i * 34, "s", DIM, CARD)
+        if len(lines) > 2:
+            self.cut.append(t["protect"])
+        c.text(self.fit(t["battery"], "s", 888), 68, 650, "s", DIM, CARD)
+
+        self.footer(self.tabs("back"))
         return c.px
 
 
@@ -988,8 +1136,12 @@ def preview(out):
     conf = {"COLD_TEMP": 34, "COLD_LEFT": 5, "COLD_RIGHT": 8, "HOT_TEMP": 52, "HOT_LEFT": 28, "HOT_RIGHT": 35,
             "LAG_MIN": 22, "LEFT_TRIM": 2, "RIGHT_TRIM": -1, "ENABLED": 1}
     state = {"enabled": 1, "camera_mc": 50300, "display_est_mc": 44100, "curve_left": 17, "curve_right": 22,
-             "trim_left": 2, "trim_right": -1, "left": 19, "right": 21, "updated": int(now)}
+             "trim_left": 2, "trim_right": -1, "left": 19, "right": 21, "updated": int(now), "fan_pwm": 44}
     shots = [
+        ("ru_held", "ru", "main", conf, dict(state, holding="off"), {}),
+        ("en_cooling", "en", "cooling", dict(conf, FAN_BOOST=1), state, {}),
+        ("de_cooling", "de", "cooling", conf, state, {}),
+        ("ru_cooling", "ru", "cooling", dict(conf, FAN_BOOST=1, FAN_BOOST_MAX=45), state, {}),
         ("en_normal", "en", "main", conf, state, {}),
         ("de_normal", "de", "main", conf, state, {}),
         ("ru_normal", "ru", "main", conf, state, {}),

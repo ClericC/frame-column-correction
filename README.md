@@ -109,23 +109,39 @@ The **Calibration tools** button at the bottom of the app opens a second screen:
 
 - **Test pattern: Grey, Green, Blue.** A large flat background, fixed in the room about 2 m in front of you. Close the dashboard and turn your head slowly: stripes are easiest to see this way. **Remove pattern** takes it away (it also disappears when the app is closed).
 - **Ghosting.** A high-contrast checkerboard that moves with your head for 5 minutes, then a grey background with a question: close one eye, then the other. If an outline stays longer than a few seconds, see *Safety checks*.
-- **Display warm-up delay (`LAG_MIN`)**, 5–60 minutes, see *How the temperature tracking works*.
+- **Display temperature delays:** *warm-up* (`LAG_MIN`, 5–60 minutes) and *cool-down* (`COOL_MIN`, from `LAG_MIN` up to 240 minutes, 60 by default), see *How the temperature tracking works*.
 
 ![Calibration tools](docs/screenshots/tools-en.png)
+
+### Cooling
+
+Heat from the processor warms the displays from behind: they sit in front of the plate that carries the heat away from it. The warmer the displays, the stronger the stripes and the more correction they need. Cooler displays need less correction, which is also better for them. The **Cooling** button at the bottom of the app opens this screen:
+
+- **Mode: Valve / Boosted.** *Valve* is Valve's own fan control, unchanged (the default). *Boosted* adds the camera temperature to it: the fan speeds up from 30 % at 40 °C on the cameras to the maximum at 50 °C. It is louder, and the battery lasts a little less.
+- **Maximum:** 30–55 % in steps of 5 (50 % by default). 55 % is Valve's own maximum.
+- **Now:** the current fan speed and camera temperature.
+- Valve's protection for the CPU and GPU always stays on: the fan follows whichever needs more. How it works: Valve's fan control is started through a small launcher that runs Valve's own code and settings and only adds the cameras. If the launcher is missing (for example after a SteamOS update) or anything goes wrong, Valve's fan control starts unchanged.
+
+![Cooling](docs/screenshots/cooling-en.png)
 
 ### How the temperature tracking works
 
 - **The displays have no temperature sensor of their own.** The service uses the average of the **camera** sensors (`camera0`, `camera1`). They sit at the front next to the displays and, unlike the CPU and GPU, do not jump around with the game load.
 - **The cameras warm up faster than the displays**, so the service does not use their temperature directly. It keeps a smoothed **display temperature estimate** that follows the cameras with a delay of `LAG_MIN` minutes (22 by default). The app shows it as "Displays (est.)".
 - **The VCOM offset** moves smoothly between the cold and the hot point according to this estimate. Below the cold point its value is used, above the hot point the hot value.
-- **When the headset is taken off and goes to sleep,** the displays and cameras cool down, and the estimate gradually follows.
-- **So after a break** (headset off for a while), stripes may show up briefly: the estimate does not match the real display temperature yet. If the calibration is right, they disappear by themselves within a few minutes as the temperatures settle. If they stay, adjust a calibration point or `LAG_MIN`.
+- **The displays cool down much more slowly than the cameras:** they sit in front of the plate that carries the heat away from the processor, which stays warm. So the estimate falls more slowly than it rises (`COOL_MIN`, 60 minutes by default).
+- **When the headset is taken off** (its presence sensor switches the display backlight off), the estimate does not fall at all for 25 minutes (`HOLD_MIN` in the settings file), then slowly. **When it is put back on**, the estimate stays where it was until the cameras have warmed up to it again (at most 15 minutes). The app shows "held" while this is going on. When the headset sleeps, the processor and the fan are off too, so nothing keeps the displays warm: after waking up, the estimate has cooled down over the time it slept as fast as it warms up (`LAG_MIN`), not with the slower cool-down delay.
+- **If stripes still show up for a while after a break,** raise the cool-down delay; if the correction is too strong after a long break, lower it.
 - The estimate survives a service restart and is reset only when the headset reboots.
 
 ### Safety checks
 
 - Once a week, check for image retention with **Calibration tools → Ghosting** (or look at a still, high-contrast image for 5–10 minutes, then at a flat grey background, one eye at a time). If an outline stays longer than a few seconds, turn the correction off.
-- The service never goes beyond −10 … +45 steps from the factory value.
+- The service never goes beyond −10 … +45 steps from the factory value. If a display still shows stripes at +45, the upper limit can be raised to at most +55 by adding `MAX_OFFSET=55` (or a value in between) to the settings file, at your own risk:
+  ```
+  echo MAX_OFFSET=55 >> ~/vcom-fix/vcom.conf
+  ```
+  Remove that line to go back to +45. Higher values mean more risk of image retention, so check for ghosting more often. Cooling the displays (the *Cooling* screen) is the better fix where it helps.
 - If the service cannot read the displays' factory values, it **changes nothing** and shows an error in the app.
 - Before the first write, the service checks that the display driver looks as expected: the factory values it reports must match the displays' own memory. If not (for example after a SteamOS update changed the driver), it **changes nothing** and the app shows "Unknown display driver".
 - After very long sessions (many hours) the displays may temporarily need more correction. A break is the better fix, not higher values.
@@ -165,7 +181,11 @@ Your settings are kept. If you are working as root (the line starts with `[root@
 
 **Remove the app:** `bash ~/.local/lib/frame-vcom/uninstall.sh`.
 
-**Remove the service:** `sudo systemctl disable --now vcom-fix && sudo rm -r /etc/vcom-fix /etc/systemd/system/vcom-fix.service`, then reboot.
+**Remove the service** (and the *Boosted* fan mode; Valve's fan control is then exactly as before):
+```
+sudo systemctl disable --now vcom-fix && sudo rm -rf /etc/vcom-fix /etc/systemd/system/vcom-fix.service /etc/systemd/system/deckard-fan-control.service.d/vcom-fix.conf && sudo systemctl daemon-reload && sudo systemctl restart deckard-fan-control
+```
+Then reboot.
 
 **After a major SteamOS update,** check `systemctl is-active vcom-fix` and reinstall if it is gone.
 
@@ -279,23 +299,39 @@ Your settings are kept. If you are working as root (the line starts with `[root@
 
 - **Тестовая картинка: серый, зелёный, синий.** Большой ровный фон, закреплённый в комнате примерно в 2 м перед вами. Закройте дашборд и медленно поворачивайте голову: так полосы видно лучше всего. Кнопка **«Убрать картинку»** убирает её (она исчезает и при закрытии приложения).
 - **«Призраки».** Контрастная шахматная доска, которая 5 минут движется вместе с головой, затем серый фон с вопросом: закройте один глаз, потом другой. Если контур держится дольше нескольких секунд, см. «Безопасность и проверка».
-- **Задержка прогрева дисплеев (`LAG_MIN`)**, от 5 до 60 минут, см. «Как служба следит за температурой».
+- **Задержки температуры дисплеев:** *прогрев* (`LAG_MIN`, 5–60 минут) и *остывание* (`COOL_MIN`, от `LAG_MIN` до 240 минут, по умолчанию 60), см. «Как служба следит за температурой».
 
 ![Инструменты калибровки](docs/screenshots/tools-ru.png)
+
+### Охлаждение
+
+Тепло от процессора греет дисплеи сзади: они стоят перед пластиной, которая отводит от него тепло. Чем теплее дисплеи, тем сильнее полосы и тем больше коррекции им нужно. Более холодным дисплеям нужно меньше коррекции, и для них это лучше. Кнопка **«Охлаждение»** внизу приложения открывает этот экран:
+
+- **Режим: «Valve» / «Усиленное».** «Valve» — собственное управление вентилятором от Valve без изменений (по умолчанию). «Усиленное» добавляет к нему температуру камер: вентилятор разгоняется от 30 % при 40 °C на камерах до максимума при 50 °C. Так громче, и батарея садится чуть быстрее.
+- **Максимум:** 30–55 % с шагом 5 (по умолчанию 50 %). 55 % — максимум самой Valve.
+- **Сейчас:** текущие обороты вентилятора и температура камер.
+- Защита процессора и графики от Valve работает всегда: вентилятор следует за тем, кому нужно больше. Как это устроено: регулятор Valve запускается через небольшой запускатель, который выполняет собственный код и настройки Valve и только добавляет камеры. Если запускателя нет (например, после обновления SteamOS) или что-то пошло не так, регулятор Valve запускается без изменений.
+
+![Охлаждение](docs/screenshots/cooling-ru.png)
 
 ### Как служба следит за температурой
 
 - **Отдельного датчика у дисплеев нет.** Служба берёт среднюю температуру датчиков **камер** (`camera0`, `camera1`). Они стоят спереди рядом с дисплеями и, в отличие от процессора и графики, не скачут вместе с нагрузкой в игре.
 - **Камеры нагреваются быстрее дисплеев**, поэтому служба не использует их температуру напрямую. Она плавно ведёт **расчётную температуру дисплеев**, которая догоняет температуру камер с задержкой `LAG_MIN` минут (по умолчанию 22). В приложении это строка «Дисплеи (расчёт)».
 - **Смещение VCOM** служба плавно меняет между холодной и горячей точкой по этой расчётной температуре. Ниже холодной точки действует её значение, выше горячей — значение горячей.
-- **Когда шлем снят и уходит в сон,** дисплеи и камеры остывают, и расчётная температура тоже постепенно снижается.
-- **Поэтому после перерыва** (шлем какое-то время был снят) полосы могут ненадолго появиться: расчёт ещё не совпадает с реальной температурой дисплеев. Если калибровка сделана правильно, через несколько минут они пропадут сами, когда температура выровняется. Если полосы держатся долго, поправьте точку калибровки или `LAG_MIN`.
+- **Дисплеи остывают гораздо медленнее камер:** они стоят перед пластиной, которая отводит тепло от процессора и остаётся тёплой. Поэтому расчёт опускается медленнее, чем растёт (`COOL_MIN`, по умолчанию 60 минут).
+- **Когда шлем снят** (датчик присутствия выключает подсветку дисплеев), расчёт 25 минут не опускается вообще (`HOLD_MIN` в файле настроек), потом опускается медленно. **Когда шлем снова надет,** расчёт держится, пока камеры снова не прогреются до него (не дольше 15 минут). Пока это происходит, приложение показывает «держится». Когда шлем спит, процессор и вентилятор тоже выключены, и дисплеи ничего не греет: после пробуждения расчёт остывает за время сна так же быстро, как прогревается (`LAG_MIN`), а не с медленной задержкой остывания.
+- **Если после перерыва полосы всё ещё какое-то время видны,** увеличьте задержку остывания; если после долгого перерыва коррекции слишком много, уменьшите её.
 - Расчётная температура сохраняется при перезапуске службы и сбрасывается только при перезагрузке шлема.
 
 ### Безопасность и проверка
 
 - Раз в неделю проверяйте «призраки» через **«Инструменты калибровки» → «Призраки»** (или 5–10 минут смотрите на неподвижную контрастную картинку, потом на ровный серый фон, по очереди каждым глазом). Если контур держится дольше нескольких секунд, выключите коррекцию.
-- Служба никогда не выходит за пределы от −10 до +45 шагов от заводского значения.
+- Служба никогда не выходит за пределы от −10 до +45 шагов от заводского значения. Если дисплей и при +45 показывает полосы, верхний предел можно поднять максимум до +55, добавив в файл настроек `MAX_OFFSET=55` (или значение между ними), на свой риск:
+  ```
+  echo MAX_OFFSET=55 >> ~/vcom-fix/vcom.conf
+  ```
+  Чтобы вернуть +45, удалите эту строку. Чем больше значения, тем выше риск остаточного изображения, поэтому проверяйте «призраки» чаще. Там, где это помогает, лучше охлаждать дисплеи (экран «Охлаждение»).
 - Если служба не может прочитать заводские значения дисплеев, она **ничего не меняет** и показывает ошибку в приложении.
 - Перед первой записью служба проверяет, что драйвер дисплеев выглядит как ожидается: заводские значения, которые он сообщает, должны совпадать с памятью самих дисплеев. Если нет (например, обновление SteamOS изменило драйвер), служба **ничего не меняет**, а приложение показывает «Неизвестный драйвер дисплеев».
 - После очень долгих сессий (много часов) дисплеям может временно требоваться больше коррекции. Лучшее средство — перерыв, а не увеличение значений.
@@ -335,7 +371,11 @@ sudo rm -rf frame-column-correction frame-column-correction.tar.gz && curl -LO h
 
 **Удаление приложения:** `bash ~/.local/lib/frame-vcom/uninstall.sh`.
 
-**Удаление службы:** `sudo systemctl disable --now vcom-fix && sudo rm -r /etc/vcom-fix /etc/systemd/system/vcom-fix.service`, затем перезагрузка.
+**Удаление службы** (и усиленного режима вентилятора; управление вентилятором от Valve станет точно таким, как раньше):
+```
+sudo systemctl disable --now vcom-fix && sudo rm -rf /etc/vcom-fix /etc/systemd/system/vcom-fix.service /etc/systemd/system/deckard-fan-control.service.d/vcom-fix.conf && sudo systemctl daemon-reload && sudo systemctl restart deckard-fan-control
+```
+Затем перезагрузка.
 
 **После крупного обновления SteamOS** проверьте `systemctl is-active vcom-fix`. Если служба пропала, установите заново.
 
@@ -451,23 +491,39 @@ Die Taste **„Kalibrierwerkzeuge“** unten in der App öffnet eine zweite Seit
 
 - **Testbild: Grau, Grün, Blau.** Eine große gleichmäßige Fläche, im Raum etwa 2 m vor Ihnen fixiert. Dashboard schließen und den Kopf langsam drehen: So sind Streifen am besten zu sehen. **„Testbild entfernen“** nimmt es weg (es verschwindet auch beim Schließen der App).
 - **Nachbilder.** Ein kontrastreiches Schachbrett, das sich 5 Minuten mit dem Kopf bewegt, danach eine graue Fläche mit einer Frage: ein Auge schließen, dann das andere. Bleibt ein Umriss länger als einige Sekunden, siehe *Sicherheitsprüfungen*.
-- **Aufwärmverzögerung der Displays (`LAG_MIN`)**, 5–60 Minuten, siehe *So funktioniert die Temperaturverfolgung*.
+- **Temperaturverzögerungen der Displays:** *Aufwärmen* (`LAG_MIN`, 5–60 Minuten) und *Abkühlen* (`COOL_MIN`, von `LAG_MIN` bis 240 Minuten, Standard 60), siehe *So funktioniert die Temperaturverfolgung*.
 
 ![Kalibrierwerkzeuge](docs/screenshots/tools-de.png)
+
+### Kühlung
+
+Die Wärme des Prozessors erwärmt die Displays von hinten: Sie sitzen vor der Platte, die die Wärme von ihm ableitet. Je wärmer die Displays, desto stärker die Streifen und desto mehr Korrektur brauchen sie. Kühlere Displays brauchen weniger Korrektur, und das ist auch besser für sie. Die Taste **„Kühlung“** unten in der App öffnet diese Seite:
+
+- **Modus: Valve / Verstärkt.** *Valve* ist Valves eigene Lüftersteuerung, unverändert (Standard). *Verstärkt* nimmt die Kameratemperatur hinzu: Der Lüfter steigt von 30 % bei 40 °C an den Kameras bis zum Maximum bei 50 °C. Das ist lauter, und der Akku hält etwas kürzer.
+- **Maximum:** 30–55 % in Schritten von 5 (Standard 50 %). 55 % ist Valves eigenes Maximum.
+- **Jetzt:** aktuelle Lüfterdrehzahl und Kameratemperatur.
+- Valves Schutz für CPU und GPU bleibt immer aktiv: Der Lüfter folgt dem, der mehr braucht. So funktioniert es: Valves Lüftersteuerung wird über einen kleinen Starter gestartet, der Valves eigenen Code und Einstellungen ausführt und nur die Kameras hinzufügt. Fehlt der Starter (etwa nach einem SteamOS-Update) oder geht etwas schief, startet Valves Lüftersteuerung unverändert.
+
+![Kühlung](docs/screenshots/cooling-de.png)
 
 ### So funktioniert die Temperaturverfolgung
 
 - **Die Displays haben keinen eigenen Temperatursensor.** Der Dienst nutzt den Mittelwert der **Kamera**-Sensoren (`camera0`, `camera1`). Sie sitzen vorne neben den Displays und springen, anders als CPU und GPU, nicht mit der Spiellast.
 - **Die Kameras erwärmen sich schneller als die Displays**, deshalb nutzt der Dienst ihre Temperatur nicht direkt. Er führt eine geglättete **geschätzte Displaytemperatur**, die den Kameras mit einer Verzögerung von `LAG_MIN` Minuten folgt (Standard 22). Die App zeigt sie als „Displays (geschätzt)“.
 - **Die VCOM-Verschiebung** bewegt sich anhand dieser Schätzung gleitend zwischen kaltem und warmem Punkt. Unterhalb des kalten Punkts gilt dessen Wert, oberhalb des warmen Punkts der warme Wert.
-- **Wird das Headset abgesetzt und geht in den Ruhezustand,** kühlen Displays und Kameras ab, und die Schätzung folgt allmählich.
-- **Nach einer Pause** (Headset eine Weile abgesetzt) können daher kurz Streifen auftauchen: Die Schätzung passt noch nicht zur tatsächlichen Displaytemperatur. Bei richtiger Kalibrierung verschwinden sie nach einigen Minuten von selbst. Bleiben sie, einen Kalibrierpunkt oder `LAG_MIN` anpassen.
+- **Die Displays kühlen viel langsamer ab als die Kameras:** Sie sitzen vor der Platte, die die Wärme vom Prozessor ableitet und warm bleibt. Deshalb sinkt die Schätzung langsamer, als sie steigt (`COOL_MIN`, Standard 60 Minuten).
+- **Wird das Headset abgesetzt** (der Anwesenheitssensor schaltet die Hintergrundbeleuchtung aus), sinkt die Schätzung 25 Minuten lang gar nicht (`HOLD_MIN` in der Einstellungsdatei), danach langsam. **Wird es wieder aufgesetzt,** bleibt die Schätzung stehen, bis die Kameras wieder auf ihre Höhe aufgewärmt sind (höchstens 15 Minuten). Währenddessen zeigt die App „gehalten“. Im Ruhezustand sind auch Prozessor und Lüfter aus, nichts hält die Displays warm: Nach dem Aufwachen ist die Schätzung über die Ruhezeit so schnell abgekühlt, wie sie sich erwärmt (`LAG_MIN`), nicht mit der langsamen Abkühlverzögerung.
+- **Bleiben nach einer Pause noch eine Weile Streifen,** die Abkühlverzögerung erhöhen; ist die Korrektur nach einer langen Pause zu stark, sie verringern.
 - Die Schätzung übersteht einen Neustart des Dienstes und wird nur beim Neustart des Headsets zurückgesetzt.
 
 ### Sicherheitsprüfungen
 
 - Einmal pro Woche mit **Kalibrierwerkzeuge → Nachbilder** prüfen (oder 5–10 Minuten auf ein unbewegtes, kontrastreiches Bild schauen, dann auf eine gleichmäßige graue Fläche, jeweils mit einem Auge). Bleibt ein Umriss länger als einige Sekunden, die Korrektur ausschalten.
-- Der Dienst geht nie über −10 … +45 Schritte vom Werkswert hinaus.
+- Der Dienst geht nie über −10 … +45 Schritte vom Werkswert hinaus. Zeigt ein Display auch bei +45 noch Streifen, lässt sich die Obergrenze auf höchstens +55 anheben, indem man `MAX_OFFSET=55` (oder einen Wert dazwischen) in die Einstellungsdatei schreibt, auf eigene Gefahr:
+  ```
+  echo MAX_OFFSET=55 >> ~/vcom-fix/vcom.conf
+  ```
+  Um zu +45 zurückzukehren, die Zeile wieder entfernen. Höhere Werte bedeuten ein höheres Risiko für Nachbilder, daher öfter auf Nachbilder prüfen. Wo es hilft, ist Kühlen der Displays (Seite „Kühlung“) die bessere Lösung.
 - Kann der Dienst die Werkswerte der Displays nicht lesen, **ändert er nichts** und zeigt einen Fehler in der App.
 - Vor dem ersten Schreiben prüft der Dienst, ob der Displaytreiber wie erwartet aussieht: Die Werkswerte, die er meldet, müssen mit dem Speicher der Displays übereinstimmen. Wenn nicht (etwa weil ein SteamOS-Update den Treiber geändert hat), **ändert er nichts**, und die App zeigt „Unbekannter Displaytreiber“.
 - Nach sehr langen Sitzungen (viele Stunden) brauchen die Displays vorübergehend eventuell mehr Korrektur. Eine Pause hilft besser als höhere Werte.
@@ -507,7 +563,11 @@ Ihre Einstellungen bleiben erhalten. Arbeiten Sie als root (Zeile beginnt mit `[
 
 **App entfernen:** `bash ~/.local/lib/frame-vcom/uninstall.sh`.
 
-**Dienst entfernen:** `sudo systemctl disable --now vcom-fix && sudo rm -r /etc/vcom-fix /etc/systemd/system/vcom-fix.service`, danach neu starten.
+**Dienst entfernen** (auch den verstärkten Lüftermodus; Valves Lüftersteuerung ist dann genau wie vorher):
+```
+sudo systemctl disable --now vcom-fix && sudo rm -rf /etc/vcom-fix /etc/systemd/system/vcom-fix.service /etc/systemd/system/deckard-fan-control.service.d/vcom-fix.conf && sudo systemctl daemon-reload && sudo systemctl restart deckard-fan-control
+```
+Danach neu starten.
 
 **Nach einem größeren SteamOS-Update** `systemctl is-active vcom-fix` prüfen und bei Bedarf neu installieren.
 
